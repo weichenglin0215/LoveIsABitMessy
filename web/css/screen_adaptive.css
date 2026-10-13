@@ -217,6 +217,7 @@ textarea.field {
 .btn-primary {
     background: linear-gradient(135deg, #7c3aed, #a855f7, #6d28d9);
     color: #fff;
+    padding: 0px;
     box-shadow: 0 4px 24px rgba(140, 60, 255, 0.4);
 }
 

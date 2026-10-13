@@ -13,13 +13,15 @@
   <script src="js/supabaseClient.js" defer></script>
   <!-- AI 模型參數設定（模型下拉選單、參數編輯彈窗）邏輯 -->
   <script src="js/model_options_app.js" defer></script>
+  <!-- 文字輸入框的字數統計（總字數／選取字數／目前字數／目前行數），作者備註、全畫面編輯、寫作風格／範本彈窗共用 -->
+  <script src="js/text_stats.js?v=0.14.1.1" defer></script>
   <!-- 寫作風格／寫作範本 的下拉選單與編輯彈窗邏輯 -->
-  <script src="js/writer_settings_app.js" defer></script>
+  <script src="js/writer_settings_app.js?v=0.14.1.1" defer></script>
   <!-- 公用使用說明彈窗（讀寫 note/*.md，右上角 ? 按鈕呼叫） -->
   <script src="js/help_modal.js" defer></script>
   <script src="js/modal_focus_helper.js" defer></script>
   <!-- 編輯器共用css/editer.css -->
-  <link rel="stylesheet" href="css/editer.css?v=0.14.0.3">
+  <link rel="stylesheet" href="css/editer.css?v=0.14.1.1">
 </head>
 
 <body>
@@ -318,6 +320,8 @@
       <p class="modal-desc">
         此備註不會提供給 AI 模型，但會隨小說資料一同儲存（雲端／本機）。
       </p>
+      <!-- 字數統計（text_stats.js）：總字數／選取字數／目前字數／目前行數 -->
+      <span id="author-notes-stats" class="text-stats"></span>
       <div class="modal-actions">
         <button id="btn-author-notes-cancel" class="btn-modal cancel">取消</button>
         <button id="btn-author-notes-ok" class="btn-modal primary">確定</button>
@@ -1226,6 +1230,12 @@
         <button class="log-search-nav-btn" id="fsedit-search-prev" title="上一個">▲</button>
         <button class="log-search-nav-btn" id="fsedit-search-next" title="下一個">▼</button>
         <input type="text" id="fsedit-search-input" class="log-search-input w-300" placeholder="搜尋雙欄文字（Enter 執行）...">
+        <!-- 字數統計（同一行）：左＝所有「內文」框的總字數；右＝正在編輯的輸入框（小節描述或內文）的
+             總字數／選取字數／目前字數／目前行數 -->
+        <div class="text-stats fs-stats">
+          <span id="fsedit-stats-all"></span>
+          <span id="fsedit-stats-field"></span>
+        </div>
         <button class="btn secondary-btn" id="fsedit-btn-autofit" title="重新依文字長度自動調整所有橫行高度，讓每個欄位的文字都完整顯示">↕️
           自動調整高度</button>
         <button class="modal-close-btn" style="margin-left:auto;" id="fsedit-btn-close" title="關閉全畫面編輯">&times;</button>
@@ -1319,7 +1329,7 @@
   </div>
 
   <!-- 主要商業邏輯：AI呼叫、資料讀寫、角色卡渲染、章節樹狀結構管理等皆在此檔案中實作 -->
-  <script src="js/novel_generator_app.js?v=0.14.0.3" defer></script>
+  <script src="js/novel_generator_app.js?v=0.14.1.2" defer></script>
   <!-- 心情軸線：逐段分析讀者感受強度並畫成時間軸熱度圖（依賴上面的 novel_generator_app.js） -->
   <script src="js/novel_mood_axis.js?v=0.14.0.3" defer></script>
   <!-- ── 彈窗：系統訊息 LOG（大型LOG顯示視窗，支援關鍵字搜尋與上下筆跳轉） ── -->

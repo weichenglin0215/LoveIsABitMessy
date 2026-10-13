@@ -816,16 +816,30 @@ function notesMinimizeRect() {
     return [0, window.innerHeight - h, w, h];
 }
 
+// 作者備註底列字數統計的更新函式（TextStats.bind 的回傳值）：
+// 程式直接改寫備註文字框不會觸發任何事件，改完要自己呼叫一次
+let refreshAuthorNotesStats = null;
+
 // 開啟作者備註視窗：帶入目前內容；首次開啟套用預設位置，之後保留使用者調整過的位置與尺寸
 function openAuthorNotesPanel() {
     const panel = qs('#modal-author-notes');
     qs('#author-notes-text').value = state.authorNotes || '';
+    refreshAuthorNotesStats();
     if (!panel.style.width) {
         setFloatPanelRect(panel, ...notesDefaultRect());
     }
     panel.classList.remove('hidden');
     expandFloatPanel(panel);          // 上次若收成「只剩標題列」，重新開啟時展開，才看得到備註內容
     bringFloatPanelToFront(panel);
+}
+
+// 讀入另一本小說（雲端／本機）後呼叫：作者備註視窗若正開著（含收成只剩標題列），把文字框換成新小說的備註。
+// 否則文字框仍是舊小說的備註，之後按「確定」會把剛讀入的備註蓋掉。
+// ⚠️ 文字框裡尚未按「確定」的編輯會被捨棄（屬於上一本小說，使用者已同意這個取捨）
+function syncAuthorNotesPanelAfterLoad() {
+    if (qs('#modal-author-notes').classList.contains('hidden')) return;
+    qs('#author-notes-text').value = state.authorNotes || '';
+    refreshAuthorNotesStats();
 }
 
 // 初始化作者備註視窗：拖曳、縮放、只剩標題列／縮小／預設／最大化按鈕
@@ -840,6 +854,8 @@ function initAuthorNotesPanel() {
         defaultRect: notesDefaultRect,
         minimizeRect: notesMinimizeRect
     });
+    // 底列說明文字右邊的字數統計：打字、移動游標、選取文字時自動更新（text_stats.js）
+    refreshAuthorNotesStats = TextStats.bind(qs('#author-notes-text'), qs('#author-notes-stats'));
 }
 
 // 事件處理
@@ -2929,6 +2945,7 @@ async function confirmLoadCloudNovel() {
 
             try {
                 renderAll();
+                syncAuthorNotesPanelAfterLoad();
                 appendLog(`✅ [成功] 已載入「${state.bookTitle || '未命名小說'}」`);
                 logAISettingsFromData('☁️ 雲端載入 - AI 設定（雲端原始值）', loadedState);
             } catch (renderErr) {
@@ -2966,6 +2983,7 @@ async function loadProject() {
                 state = JSON.parse(readerEvent.target.result);
                 state.characters = normalizeCharacters(state.characters);
                 renderAll();
+                syncAuthorNotesPanelAfterLoad();
                 alert("✅ 成功讀取本機檔案");
                 appendLog(`📂 已載入本機檔案: ${file.name}`);
                 logAISettingsFromData('📂 本機載入 - AI 設定（檔案原始值）', state);
@@ -4735,6 +4753,7 @@ function writeBackRefine(field, newFull) {
         if (field.type === 'fs_title') sec.title = newFull; else sec.content = newFull;
         if (field.el) field.el.value = newFull;
         fsSyncToMainEditor(field.ci, field.si);
+        fsUpdateStats(false);   // 程式改寫 textarea 不會觸發 input 事件，字數統計要自己更新
     }
 }
 
@@ -5011,6 +5030,15 @@ function replaceAllGlobalSearch() {
     qs('#story-premise').value = state.storyPremise || '';
     renderChapters();
     renderEditor();
+    // 作者備註視窗若正開著（含收成只剩標題列），它的文字框也要一起替換，
+    // 否則之後按「確定」會把文字框裡替換前的舊文字寫回 state。
+    // 直接替換文字框「目前的內容」而不是改填 state 的值，使用者還沒按「確定」的編輯才不會遺失；
+    // 用函式回傳替換字串，避免替換文字中的 $& 之類被當成特殊符號。這裡不累計次數（次數以 state 為準，與搜尋結果一致）
+    if (!qs('#modal-author-notes').classList.contains('hidden')) {
+        const notesTa = qs('#author-notes-text');
+        notesTa.value = notesTa.value.replace(rx, () => replacement);
+        refreshAuthorNotesStats();
+    }
 
     appendLog(`🔎 全面搜尋：已將「${query}」替換為「${replacement}」，共 ${count} 處。`);
     alert(`✅ 已完成替換，共 ${count} 處。`);
@@ -5183,6 +5211,7 @@ async function convertAllFieldsToTraditional() {
     const notesModal = qs('#modal-author-notes');
     if (notesModal && !notesModal.classList.contains('hidden')) {
         qs('#author-notes-text').value = state.authorNotes || '';
+        refreshAuthorNotesStats();
     }
     // 全畫面編輯彈窗若正開著，重繪所有橫行
     const fsModal = qs('#modal-fullscreen-edit');
@@ -5372,6 +5401,32 @@ function fsAutoFitRows() {
     });
 }
 
+// 字數統計顯示的「目前輸入框」：最後一個取得焦點的小節描述／內文框。
+// 焦點移到搜尋框等其他地方時，仍繼續顯示它的統計；重建橫行時清空（舊元素已被移除）
+let fsStatsField = null;
+
+/**
+ * 更新工具列「↕️ 自動調整高度」左邊的字數統計（上下兩行，text_stats.js）：
+ *   上行：所有「內文」框的總字數（不含小節描述）
+ *   下行：目前輸入框（小節描述或內文）的總字數／選取字數／目前字數／目前行數
+ * @param {boolean} fieldOnly true = 只是游標、選取範圍或焦點變了，內容沒變，不必重算全部內文的總字數
+ */
+function fsUpdateStats(fieldOnly) {
+    const body = qs('#fsedit-body');
+    if (!fieldOnly) {
+        let total = 0;
+        body.querySelectorAll('.fs-content').forEach(ta => { total += TextStats.countChars(ta.value); });
+        qs('#fsedit-stats-all').textContent = `全部內文：${TextStats.formatNumber(total)} 字`;
+    }
+    const active = document.activeElement;
+    if (active && body.contains(active) && active.matches('.fs-desc, .fs-content')) fsStatsField = active;
+    const ta = fsStatsField;
+    qs('#fsedit-stats-field').textContent = ta
+        ? `第${+ta.dataset.ci + 1}章第${+ta.dataset.si + 1}節 ${ta.dataset.field === 'title' ? '小節描述' : '內文'}：`
+          + TextStats.format(TextStats.getStats(ta))
+        : '目前輸入框：點選任一小節描述或內文後顯示';
+}
+
 /**
  * 建立全畫面編輯的所有橫行。
  * 每個 textarea 都帶 data-ci / data-si，輸入時即可直接寫回對應的小節。
@@ -5437,6 +5492,10 @@ function renderFullscreenEditor() {
             bindFsRowResizer(resizer, row);
         });
     });
+
+    // 舊的輸入框都已移除，字數統計重新計算
+    fsStatsField = null;
+    fsUpdateStats(false);
 }
 
 // 綁定單一分隔線的拖曳行為：往下拖曳 = 上方橫行變高
@@ -5610,8 +5669,12 @@ function initFullscreenEdit() {
     qs('#fsedit-search-prev').addEventListener('click', () => goToFullscreenEditMatch(fsEditCurrentMatch - 1));
     qs('#fsedit-search-next').addEventListener('click', () => goToFullscreenEditMatch(fsEditCurrentMatch + 1));
 
-    // 「第X章」自訂 tooltip：事件委派，滑入顯示／跟隨游標移動／滑出隱藏
+    // 字數統計：內容變了才重算全部內文的總字數；游標移動、選取文字、換到別的輸入框只更新「目前輸入框」那一行
     const body = qs('#fsedit-body');
+    body.addEventListener('input', () => fsUpdateStats(false));
+    TextStats.watchCaret(body, () => fsUpdateStats(true));
+
+    // 「第X章」自訂 tooltip：事件委派，滑入顯示／跟隨游標移動／滑出隱藏
     body.addEventListener('mouseover', (e) => {
         const cell = e.target.closest('.fs-chapter');
         if (!cell) return;
@@ -5741,6 +5804,8 @@ function frSetText(f, v, silent) {
             if (f.kind === 'fsTitle') sec.title = v; else sec.content = v;
             if (f.el) f.el.value = v;
             fsSyncToMainEditor(f.ci, f.si);
+            // 程式改寫 textarea 不會觸發 input 事件，字數統計要自己更新（「全部取代」寫完全部欄位後才統一更新一次）
+            if (!silent) fsUpdateStats(false);
             break;
         }
     }
@@ -5948,8 +6013,9 @@ function frReplaceAll() {
         if (next !== text) frSetText(f, next, true);   // silent：先全部寫完，最後統一重繪
     });
 
-    // 主介面情境才需要重繪（全畫面欄位在 frSetText 內已即時更新 textarea）
+    // 主介面情境才需要重繪（全畫面欄位在 frSetText 內已即時更新 textarea，只需更新字數統計）
     if (frState.scope !== 'fs') { renderChapters(); renderEditor(); }
+    else fsUpdateStats(false);
 
     appendLog(`📝 尋找／取代（${frState.scope === 'fs' ? '全畫面編輯' : '主介面'}）：` +
         `已將「${q}」取代為「${rep}」，共 ${count} 處。`);

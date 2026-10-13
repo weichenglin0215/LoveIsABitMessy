@@ -1485,7 +1485,7 @@ body.daily-page .ai-btn {
 .modal-desc {
   font-size: 1.0rem;
   color: #ccc;
-  margin-bottom: 15px;
+  margin-bottom: 6px;
 }
 
 /* 彈窗底部按鈕列，靠右對齊 */
@@ -2518,14 +2518,14 @@ body.daily-page .ai-btn {
   display: flex;
   gap: var(--gap-md);
   justify-content: flex-end;
-  margin-top: 16px;
+  margin-top: 6px;
 }
 
 /* .btn-modal：loveline modal 按鈕
    .primary → 聚合 .primary-btn
    .cancel  → 聚合 .secondary-btn                               */
 .btn-modal {
-  padding: var(--pad-both-md) var(--pad-both-lg);
+  padding: var(--pad-both-sm) var(--pad-both-lg);
   border-radius: var(--radius-pill);
   border: none;
   cursor: pointer;
@@ -3141,7 +3141,7 @@ body.daily-page .ai-btn {
   min-height: 0;
 }
 
-.float-panel.collapsed > :not(.float-header) {
+.float-panel.collapsed> :not(.float-header) {
   visibility: hidden;
 }
 
@@ -3164,18 +3164,26 @@ body.daily-page .ai-btn {
   width: 18px;
 }
 
-/* 底列：左側說明文字、右側按鈕，同一水平位置 */
+/* 底列：左側說明文字、中間字數統計、右側按鈕，同一水平位置；
+   視窗太窄（例如 🗕 縮小成 1/3 寬）放不下時自動換行，字數統計與按鈕移到下一行 */
 .notes-footer {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--pad-both-md);
+  gap: var(--pad-both-sm);
   padding: var(--pad-both-sm);
   flex-shrink: 0;
 }
 
+/* 說明文字至少保留 16em 寬，避免被字數統計擠成一字一行 */
 .notes-footer .modal-desc {
-  flex: 1;
+  flex: 1 1 16em;
   margin: 0;
+}
+
+/* 按鈕換到下一行時仍靠右 */
+.notes-footer .modal-actions {
+  margin-left: auto;
 }
 
 /* 四個角落的縮放把手：正方形透明區塊，疊在視窗四角 */
@@ -3434,4 +3442,55 @@ body.daily-page .ai-btn {
   border-top: 1px solid var(--c-border);
   font-size: var(--font-size-md);
   overflow: hidden;
+}
+
+/* ─────────────────────────────────────────────────────────────
+   61. 字數統計（總字數／選取字數／目前字數／目前行數，數值由 text_stats.js 填入）
+        ── 作者備註底列、知名作家寫作風格／範本彈窗左下角、全畫面編輯工具列共用 ──
+───────────────────────────────────────────────────────────── */
+/* 字級 2xl（1.8rem）：使用者要求加大到原本 sm（0.8rem）的 200%＝1.6rem，取最接近、且不小於它的預設變數，方便閱讀。
+   空間不夠時（例如作者備註 🗕 縮小成 1/3 寬、寫作風格彈窗較窄時）在項目之間換行：
+   keep-all 禁止在中文字之間斷行，換行點只剩 text_stats.js format() 放在「｜」後面的零寬空格
+   （「｜」前面另有字詞連接符，不會在數字與「｜」之間斷行） */
+.text-stats {
+  align-self: center;
+  word-break: keep-all;
+  font-size: var(--font-size-lg);
+  line-height: 1.3;
+  color: var(--c-text-sec);
+  /* 數字等寬：打字時數字一直變動，後面的文字才不會跟著左右跳動 */
+  font-variant-numeric: tabular-nums;
+}
+
+/* 全畫面編輯工具列：兩項（左＝全部內文總字數、右＝目前輸入框）排成一行、不換行，中間以細線分隔 */
+.fs-stats {
+  display: flex;
+  column-gap: 0.6em;
+  min-width: 0;
+  white-space: nowrap;
+}
+
+/* 視窗太窄、整列都放不下時才以 … 截斷，不會撐破工具列 */
+.fs-stats>span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.fs-stats>span+span {
+  padding-left: 0.6em;
+  border-left: 1px solid var(--c-border);
+}
+
+/* 全畫面編輯的工具列改為可換行（共用的 .cmp-toolbar 不換行）：
+   字數統計放大後與搜尋列擠不進同一列，字數統計連同右邊的「↕️ 自動調整高度」「✕」整組移到第二列；
+   螢幕夠寬時仍是一列 */
+#modal-fullscreen-edit .cmp-toolbar {
+  flex-wrap: wrap;
+}
+
+/* 全畫面編輯的搜尋框：共用的 .log-search-input 最小寬度 600px 太寬，這裡降回 300px（與它的 w-300 class 一致），
+   讓較寬的螢幕能把搜尋列與字數統計放在同一列；仍是 flex:1，該列有多餘空間時照樣自動加寬 */
+#fsedit-search-input {
+  min-width: 300px;
 }

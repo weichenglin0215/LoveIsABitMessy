@@ -15,6 +15,10 @@
     const WriterSettingsApp = {
         styleList: [],   // 快取「寫作風格」清單（從資料庫抓取後存放於此，避免重複查詢）
         sampleList: [],  // 快取「寫作範本」清單（從資料庫抓取後存放於此，避免重複查詢）
+        // 兩個彈窗左下角字數統計的更新函式（TextStats.bind 的回傳值）：
+        // 程式直接改寫內容欄（開啟彈窗、切換下拉選單、按「+新增」）不會觸發任何事件，所以改完要自己呼叫
+        refreshStyleStats: null,
+        refreshSampleStats: null,
 
         // 模組初始化入口：依序注入樣式、注入HTML彈窗、綁定事件、載入雲端資料
         init() {
@@ -40,12 +44,12 @@
             <!-- 寫作風格彈窗 -->
             <div id="ws-style-modal" class="modal-overlay" style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.7); z-index:10000; justify-content:center; align-items:center;">
                 <div class="modal" style="background:#222; color:#eee; padding:20px; border-radius:8px; height: 90%; width:60%; max-width:90%; border:1px solid #444; display: flex; flex-direction: column; box-sizing: border-box;">
-                    <h3 style="margin-top:0;">知名作家寫作風格</h3>
+                    <h2 style="margin-top:0;">知名作家寫作風格</h2>
                     <div style="margin-bottom:10px;">
                         <label>選取雲端項目：</label>
                         <div style="display:flex; gap:5px;">
                             <select id="ws-style-select" style="flex:1; padding:5px; background:#333; color:white; border:1px solid #555;"></select>
-                            <button id="ws-style-add-btn" class="btn-primary" style="padding:5px 15px;">+新增</button>
+                            <button id="ws-style-add-btn" class="btn-modal primary" >+新增</button>
                         </div>
                     </div>
                     <div style="margin-bottom:10px;">
@@ -56,9 +60,12 @@
                         <label>內容 (Markdown 格式)：</label>
                         <textarea class="editor-textarea" id="ws-style-content" style="font-size: var(--font-size-xl); line-height: 1.4; resize: vertical; font-family: var(--font-kai);"></textarea>
                     </div>
-                    <div style="display:flex; justify-content:flex-end; gap:10px;">
-                        <button id="ws-style-cancel" style="padding:8px 20px; background:#555; color:white; border:none; cursor:pointer; border-radius:4px;">取消</button>
-                        <button id="ws-style-save" class="btn-primary" style="padding:8px 20px; border-radius:4px;">儲存設定</button>
+                    <div style="display:flex; justify-content:flex-end; align-items:center; gap:10px;">
+                        <!-- 左下角：內容欄的字數統計（margin-right:auto 把它推到最左邊，按鈕維持靠右；
+                             彈窗較窄時字數統計自己在項目之間換行，兩個按鈕 flex-shrink:0 不被擠窄、始終同一列） -->
+                        <span id="ws-style-stats" class="text-stats" style="margin-right:auto;"></span>
+                        <button id="ws-style-cancel" class="btn-modal cancel">取消</button>
+                        <button id="ws-style-save" class="btn-modal primary">儲存設定</button>
                     </div>
                 </div>
             </div>
@@ -66,12 +73,12 @@
             <!-- 寫作範本彈窗 -->
             <div id="ws-sample-modal" class="modal-overlay" style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.7); z-index:10000; justify-content:center; align-items:center;">
                 <div class="modal" style="background:#222; color:#eee; padding:20px; border-radius:8px; height: 90%; width:60%; max-width:90%; border:1px solid #444; display: flex; flex-direction: column; box-sizing: border-box;">
-                    <h3 style="margin-top:0;">知名作家寫作範本</h3>
+                    <h2 style="margin-top:0;">知名作家寫作範本</h2>
                     <div style="margin-bottom:10px;">
                         <label>選取雲端項目：</label>
                         <div style="display:flex; gap:5px;">
                             <select id="ws-sample-select" style="flex:1; padding:5px; background:#333; color:white; border:1px solid #555;"></select>
-                            <button id="ws-sample-add-btn" class="btn-primary" style="padding:5px 15px;">+新增</button>
+                            <button id="ws-sample-add-btn" class="btn-modal primary">+新增</button>
                         </div>
                     </div>
                     <div style="margin-bottom:10px;">
@@ -82,9 +89,12 @@
                         <label>內容：</label>
                         <textarea class="editor-textarea" id="ws-sample-content" style="font-size: var(--font-size-xl); line-height: 1.4; resize: vertical; font-family: var(--font-kai);"></textarea>
                     </div>
-                    <div style="display:flex; justify-content:flex-end; gap:10px;">
-                        <button id="ws-sample-cancel" style="padding:8px 20px; background:#555; color:white; border:none; cursor:pointer; border-radius:4px;">取消</button>
-                        <button id="ws-sample-save" class="btn-primary" style="padding:8px 20px; border-radius:4px;">儲存設定</button>
+                    <div style="display:flex; justify-content:flex-end; align-items:center; gap:10px;">
+                        <!-- 左下角：內容欄的字數統計（margin-right:auto 把它推到最左邊，按鈕維持靠右；
+                             彈窗較窄時字數統計自己在項目之間換行，兩個按鈕 flex-shrink:0 不被擠窄、始終同一列） -->
+                        <span id="ws-sample-stats" class="text-stats" style="margin-right:auto;"></span>
+                        <button id="ws-sample-cancel" class="btn-modal cancel">取消</button>
+                        <button id="ws-sample-save" class="btn-modal primary">儲存設定</button>
                     </div>
                 </div>
             </div>
@@ -94,6 +104,10 @@
 
         // 綁定所有彈窗內按鈕與下拉選單的事件監聽器
         setupListeners() {
+            // 兩個彈窗左下角的字數統計：打字、移動游標、選取文字時自動更新（text_stats.js）
+            this.refreshStyleStats = TextStats.bind(document.getElementById('ws-style-content'), document.getElementById('ws-style-stats'));
+            this.refreshSampleStats = TextStats.bind(document.getElementById('ws-sample-content'), document.getElementById('ws-sample-stats'));
+
             // ===== 寫作風格彈窗 (Style Modal) =====
             // 取消按鈕：關閉彈窗，不做任何儲存
             document.getElementById('ws-style-cancel').onclick = () => document.getElementById('ws-style-modal').style.display = 'none';
@@ -102,6 +116,7 @@
                 document.getElementById('ws-style-name').value = '';
                 document.getElementById('ws-style-content').value = '';
                 document.getElementById('ws-style-select').value = '';
+                this.refreshStyleStats();
             };
             // 下拉選單切換時：依選取的名稱從快取清單找出對應資料，帶入名稱與內容輸入欄
             document.getElementById('ws-style-select').onchange = (e) => {
@@ -109,6 +124,7 @@
                 if (item) {
                     document.getElementById('ws-style-name').value = item.name;
                     document.getElementById('ws-style-content').value = item.content;
+                    this.refreshStyleStats();
                 }
             };
             // 儲存按鈕：呼叫 saveStyle() 將資料寫回雲端資料庫
@@ -122,6 +138,7 @@
                 document.getElementById('ws-sample-name').value = '';
                 document.getElementById('ws-sample-content').value = '';
                 document.getElementById('ws-sample-select').value = '';
+                this.refreshSampleStats();
             };
             // 下拉選單切換時：依選取的名稱從快取清單找出對應資料，帶入名稱與內容輸入欄
             document.getElementById('ws-sample-select').onchange = (e) => {
@@ -129,6 +146,7 @@
                 if (item) {
                     document.getElementById('ws-sample-name').value = item.name;
                     document.getElementById('ws-sample-content').value = item.content;
+                    this.refreshSampleStats();
                 }
             };
             // 儲存按鈕：呼叫 saveSample() 將資料寫回雲端資料庫
@@ -217,6 +235,7 @@
                     document.getElementById('ws-style-content').value = item.content;
                 }
             }
+            this.refreshStyleStats();
         },
 
         // 開啟「寫作範本」彈窗（供外部模組呼叫）
@@ -231,6 +250,7 @@
                     document.getElementById('ws-sample-content').value = item.content;
                 }
             }
+            this.refreshSampleStats();
         },
 
         // 取得當前選中的內容（支援多個 ws-style-dropdown，自動合併不重複的風格內容）
