@@ -11,3 +11,5 @@ __pycache__/
 .vs/
 .vscode/
 .fake
+# 🤖 AI 對話助理：本機金鑰檔（Claude API Key），絕對不可提交
+local_secrets.json

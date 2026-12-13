@@ -21,7 +21,7 @@
   <script src="js/help_modal.js" defer></script>
   <script src="js/modal_focus_helper.js" defer></script>
   <!-- 編輯器共用css/editer.css -->
-  <link rel="stylesheet" href="css/editer.css?v=0.14.1.1">
+  <link rel="stylesheet" href="css/editer.css?v=0.15.0.0">
 </head>
 
 <body>
@@ -70,7 +70,7 @@
         <!-- 額外功能下拉選單本體，預設隱藏（display:none），由JS切換顯示 -->
         <div id="extra-features-menu"
           style="display:none; position:absolute; top:100%; right:0; margin-top:4px; padding:8px; flex-direction:column; gap:6px; background:var(--c-bg-panel, hsla(240, 10%, 10%, 0.85)); border:2px solid var(--c-border, #555); border-bottom:5px solid var(--c-border, #555); border-radius:var(--radius-lg, 10px); z-index:100; white-space:nowrap; box-shadow:0 4px 12px rgba(0,0,0,0.3);">
-          <button class="btn secondary-btn" id="btn-author-notes" title="撰寫作者備註，不會提供給 AI，但會隨小說一起儲存／讀取">📝 作者備註</button>
+          <button class="btn secondary-btn" id="btn-author-notes" title="撰寫作者備註，不會提供給 AI 寫作與生成功能（只有「🤖 AI 對話」助理可以讀取），會隨小說一起儲存／讀取">📝 作者備註</button>
           <button class="btn secondary-btn" id="btn-compare-novels" title="並排比對四本雲端小說的內容">📚 比對多本小說(只能比對，無法儲存)</button>
           <button class="btn secondary-btn" id="btn-review-novel" title="以最嚴格的專業編輯身分審評小說，提前獲得真切的讀者/編輯回應">🎯
             評論小說</button>
@@ -89,6 +89,8 @@
             開啟小說閱讀網頁 novel_reader.html</button>
         </div>
       </div>
+      <!-- 🤖 AI 對話助理：開啟右側浮動對話視窗（novel_agent_chat.js）；刻意不用 .ai-btn，網頁執行 AI 生成時仍可開啟 -->
+      <button class="btn secondary-btn" id="btn-agent-chat" title="開啟 AI 對話助理：和 AI 討論小說，讓 AI 讀取／修改欄位、呼叫生成功能、建立寫作風格（地端 Ollama 或雲端 Claude）">🤖 AI 對話</button>
       <button class="ai-btn-bluepink" id="btn-ai-gen-full-auto" title=" AI全自動生成所有文字：依粗綱生成章節→節大綱→節內文（跳過已鎖定）">🚀
         全自動</button>
       <button id="btn-help-manual" title="開啟使用說明" onclick="HelpModal.open('novel', '📖 小說產生器 使用說明')"
@@ -300,7 +302,7 @@
     </div>
   </div>
 
-  <!-- ── 彈窗：作者備註（僅隨小說資料儲存，不會傳送給AI） ── -->
+  <!-- ── 彈窗：作者備註（僅隨小說資料儲存，不會傳送給 AI 寫作與生成功能；「🤖 AI 對話」助理可用 get_author_notes 工具唯讀讀取） ── -->
   <!-- 非 modal 浮動視窗：不壓暗主介面，可同時操作主介面與備註；
        標題列可拖曳移動、四角可拖曳縮放，標題列右側按鈕：只剩標題列／縮小／回復預設／最大化 -->
   <div id="modal-author-notes" class="float-panel hidden">
@@ -318,7 +320,7 @@
     <textarea class="textarea w-fill notes-text" id="author-notes-text" placeholder="在此撰寫作者備註..."></textarea>
     <div class="notes-footer">
       <p class="modal-desc">
-        此備註不會提供給 AI 模型，但會隨小說資料一同儲存（雲端／本機）。
+        此備註不會提供給 AI 寫作與生成功能（只有「🤖 AI 對話」助理可以讀取），會隨小說資料一同儲存（雲端／本機）。
       </p>
       <!-- 字數統計（text_stats.js）：總字數／選取字數／目前字數／目前行數 -->
       <span id="author-notes-stats" class="text-stats"></span>
@@ -377,6 +379,77 @@
     <div class="mood-info" id="mood-info"></div>
   </div>
   <input type="file" id="mood-file-input" accept=".json,application/json" style="display:none;">
+
+  <!-- ── 浮動視窗：🤖 AI 對話助理（非 modal，外框沿用 .float-panel；預設靠瀏覽器右側、全高，縮小時靠右下角） ──
+       作者和 AI 對話，AI 透過「工具」讀取／修改本頁欄位、呼叫原本的 AI 生成功能、建立寫作風格。
+       修改與生成前會在對話中顯示「✅ 套用／❌ 拒絕」卡片；對話紀錄隨小說一起存檔（state.agentChat）。
+       邏輯在 js/novel_agent_chat.js，後端在 debug_server.py 的 /api/agent_chat_async（agent_chat.py 轉接 Ollama／Claude）。 -->
+  <div id="agent-chat-panel" class="float-panel agent-panel hidden">
+    <div class="float-resizer nw" data-corner="nw"></div>
+    <div class="float-resizer ne" data-corner="ne"></div>
+    <div class="float-resizer sw" data-corner="sw"></div>
+    <div class="float-resizer se" data-corner="se"></div>
+    <div class="float-header" id="agent-chat-header">
+      <h3 class="modal-title">🤖 AI 對話助理 <span class="title-hint" id="agent-status"></span></h3>
+      <button id="btn-agent-collapse" class="btn-icon btn-icon-white" title="只剩標題列（高度縮到標題列，寬度與位置不變）；再按一次展開">⬒</button>
+      <button id="btn-agent-min" class="btn-icon btn-icon-white" title="縮小（瀏覽器右下角，1/3 寬 × 1/2 高）">🗕</button>
+      <button id="btn-agent-default" class="btn-icon btn-icon-white" title="回復預設尺寸與位置（靠右側、全高）">🗗</button>
+      <button id="btn-agent-max" class="btn-icon btn-icon-white" title="最大化（與瀏覽器同尺寸）">🗖</button>
+      <button id="btn-agent-close" class="btn-icon btn-icon-white" title="隱藏此視窗（對話紀錄仍保留；進行中的對話會在背景繼續）">✕</button>
+    </div>
+    <!-- 工具列：供應商、模型、模型參數、🔑 金鑰、自動套用、上下文用量、壓縮、清空 -->
+    <div class="agent-toolbar">
+      <select id="agent-provider" class="cmp-select" title="地端＝本機 Ollama（免費、資料不出電腦）；雲端＝Anthropic Claude API（需要 API Key，依用量計費）">
+        <option value="ollama">🖥️ 地端 Ollama</option>
+        <option value="claude">☁️ 雲端 Claude</option>
+      </select>
+      <select id="agent-model" class="cmp-select" title="對話用的模型（🛠️＝能呼叫工具，👁️＝能看圖）。地端預設沿用主介面的「AI 模型」"></select>
+      <span class="agent-toolbar-group" id="agent-ollama-opts">
+        <label class="cmp-label" for="agent-num-ctx" title="地端模型的上下文視窗（token）。越大能記得越多，但越吃 VRAM、越慢">上下文</label>
+        <input type="number" class="input-num" id="agent-num-ctx" min="8192" step="4096" title="地端模型的上下文視窗（token），最小 8192。系統提示詞與工具說明本身就佔約 4.5k；越大能記得越多，但越吃 VRAM、越慢">
+        <label class="checkbox-label" title="思考型模型（qwen3、gemma4…）先思考再回答：較準確但較慢">
+          <input type="checkbox" id="agent-think"><span>思考</span>
+        </label>
+      </span>
+      <span class="agent-toolbar-group" id="agent-claude-opts" hidden>
+        <label class="cmp-label" for="agent-effort">思考深度</label>
+        <select id="agent-effort" class="cmp-select" title="雲端模型的思考深度：越深越準確，但越慢、越貴">
+          <option value="low">低</option>
+          <option value="medium">中</option>
+          <option value="high">高</option>
+        </select>
+        <button class="btn secondary-btn size-sm" id="btn-agent-key" title="設定 Claude API Key（只存在本機 local_secrets.json，不會存進小說、瀏覽器或 git）">🔑 金鑰</button>
+        <span class="title-hint" id="agent-key-status"></span>
+      </span>
+      <label class="checkbox-label" title="勾選後，AI 的修改與生成不再顯示「套用／拒絕」卡片而是直接執行（仍會存快照，可按 ↩️ 復原）">
+        <input type="checkbox" id="agent-auto-apply"><span>自動套用</span>
+      </label>
+      <span class="agent-usage" id="agent-usage">
+        <span class="agent-usage-ring" id="agent-usage-ring"></span>
+        <span class="title-hint" id="agent-usage-text"></span>
+      </span>
+      <button class="btn secondary-btn size-sm" id="btn-agent-compact" title="把目前的對話整理成摘要，之後只送摘要給 AI（也可以輸入 /compact 加上補充指示）">🗜️ 壓縮</button>
+      <button class="btn secondary-btn size-sm" id="btn-agent-clear" title="清空這本小說的對話紀錄（小說內容不受影響）">🗑️ 清空</button>
+    </div>
+    <!-- 🔑 金鑰輸入列（按「🔑 金鑰」展開）：金鑰只送到本機 debug_server.py -->
+    <div class="agent-toolbar agent-key-row" id="agent-key-row" hidden>
+      <input type="password" id="agent-key-input" placeholder="貼上 Claude API Key（sk-ant-…）" autocomplete="off">
+      <button class="btn primary-btn size-sm" id="btn-agent-key-save">儲存</button>
+      <button class="btn secondary-btn size-sm" id="btn-agent-key-clear">清除</button>
+      <span class="title-hint">金鑰只存在本機的 local_secrets.json；也可改用環境變數 ANTHROPIC_API_KEY 或 ant auth login。</span>
+    </div>
+    <!-- 對話訊息（由 JS 產生） -->
+    <div class="agent-msgs" id="agent-msgs"></div>
+    <!-- 待送出的圖片縮圖 -->
+    <div class="agent-attach" id="agent-attach" hidden></div>
+    <!-- 輸入列：📎 附加圖片、輸入框（Enter 送出、Shift+Enter 換行、可貼上圖片）、送出／停止 -->
+    <div class="agent-input-row">
+      <button class="btn-icon btn-icon-white" id="btn-agent-attach" title="附加圖片（也可以直接貼上，或把圖片拖曳到這個視窗）">📎</button>
+      <textarea class="agent-input" id="agent-input" rows="3" placeholder="和 AI 討論這本小說…（Enter 送出、Shift+Enter 換行；可貼上圖片；/compact 壓縮對話）"></textarea>
+      <button class="btn-send-circle" id="btn-agent-send" title="送出（Enter；Shift+Enter 換行）">➤</button>
+    </div>
+    <input type="file" id="agent-file-input" accept="image/*" multiple hidden>
+  </div>
 
   <!-- ── 彈窗：全自動產生多本小說（設定產生數量、各生成階段開關、AI生成參數） ── -->
   <div id="modal-multibook" class="modal-overlay hidden">
@@ -1329,9 +1402,11 @@
   </div>
 
   <!-- 主要商業邏輯：AI呼叫、資料讀寫、角色卡渲染、章節樹狀結構管理等皆在此檔案中實作 -->
-  <script src="js/novel_generator_app.js?v=0.14.1.2" defer></script>
+  <script src="js/novel_generator_app.js?v=0.15.0.0" defer></script>
   <!-- 心情軸線：逐段分析讀者感受強度並畫成時間軸熱度圖（依賴上面的 novel_generator_app.js） -->
   <script src="js/novel_mood_axis.js?v=0.14.0.3" defer></script>
+  <!-- 🤖 AI 對話助理：浮動對話視窗、AI 工具、套用／拒絕卡片、對話壓縮（依賴上面兩支檔案） -->
+  <script src="js/novel_agent_chat.js?v=0.15.0.0" defer></script>
   <!-- ── 彈窗：系統訊息 LOG（大型LOG顯示視窗，支援關鍵字搜尋與上下筆跳轉） ── -->
   <div id="modal-system-log" class="modal-overlay hidden">
     <div class="modal"

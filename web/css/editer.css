@@ -3224,8 +3224,10 @@ body.daily-page .ai-btn {
            橫向＝時間軸，縱向＝多項指標，顏色＝強度（紅最高／綠普通／紫最低；
            七彩色由 JS 依分數以 inline background 填入，是資料驅動的數值，不屬於主題色）──
 ───────────────────────────────────────────────────────────── */
-/* 視窗上方工具列：精細度、縮放、對比增強、讀入／匯出、停止、進度、色階圖例 */
-.mood-toolbar {
+/* 視窗上方工具列：精細度、縮放、對比增強、讀入／匯出、停止、進度、色階圖例
+   （🤖 AI 對話助理的工具列 .agent-toolbar 共用同一組版型） */
+.mood-toolbar,
+.agent-toolbar {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -3493,4 +3495,379 @@ body.daily-page .ai-btn {
    讓較寬的螢幕能把搜尋列與字數統計放在同一列；仍是 flex:1，該列有多餘空間時照樣自動加寬 */
 #fsedit-search-input {
   min-width: 300px;
+}
+
+/* ─────────────────────────────────────────────────────────────
+   60. 🤖 AI 對話助理浮動視窗（novel_generator 專用；外框沿用 § 59 .float-panel，
+        工具列 .agent-toolbar 與 .mood-toolbar 共用版型；內容由 web/js/novel_agent_chat.js 產生）
+        由上而下：工具列／（🔑 金鑰列）／訊息區（捲動）／待送圖片列／輸入列
+───────────────────────────────────────────────────────────── */
+/* 本視窗內以 hidden 屬性切換顯示的元素（地端／雲端選項、金鑰列、圖片列）：
+   它們的 class 設了 display:flex，會蓋過瀏覽器內建的 [hidden]{display:none}，所以在這裡補回來 */
+.agent-panel [hidden] {
+  display: none;
+}
+
+/* 把圖片拖曳到視窗上時：外框變成強調色，提示可以放開 */
+.agent-panel.agent-dragover {
+  border-color: var(--c-accent-light);
+}
+
+/* 工具列內的一組選項（地端：上下文＋思考；雲端：思考深度＋金鑰），同組不拆開換行 */
+.agent-toolbar-group {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--gap-sm);
+}
+
+/* 工具列的下拉選單：cmp-select 預設上方留白是為了比對彈窗，這裡拿掉才能與按鈕置中對齊 */
+.agent-toolbar select.cmp-select {
+  margin-top: 0;
+  max-width: 16em;
+}
+
+/* 上下文（num_ctx）數字欄：基底 input[type=number] 是 100% 寬，這裡縮成 6 位數的寬度 */
+.agent-toolbar input[type="number"] {
+  width: 6.5em;
+}
+
+/* 金鑰輸入框：佔滿金鑰列剩餘寬度 */
+.agent-key-row input[type="password"] {
+  flex: 1 1 14em;
+  width: auto;
+}
+
+/* 上下文用量：圓圈＋文字（上一輪實際用量／上下文上限） */
+.agent-usage {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--gap-xs);
+  cursor: help;
+}
+
+/* 用量圈：conic-gradient 依 --p（JS 以 inline 設定的百分比，資料驅動數值）畫出已用比例；超過 75% 改紅色 */
+.agent-usage-ring {
+  --p: 0%;
+  width: var(--btn-circle-size-sm);
+  height: var(--btn-circle-size-sm);
+  border-radius: var(--radius-circle);
+  background: conic-gradient(var(--c-accent-light) var(--p), var(--c-border) 0);
+  -webkit-mask: radial-gradient(circle, transparent 45%, #000 46%);
+  mask: radial-gradient(circle, transparent 45%, #000 46%);
+  flex-shrink: 0;
+}
+
+.agent-usage-ring.warn {
+  background: conic-gradient(var(--c-err) var(--p), var(--c-border) 0);
+}
+
+/* 訊息區：填滿剩餘高度、可捲動 */
+.agent-msgs {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-md);
+  padding: var(--pad-both-md);
+}
+
+/* 單則訊息：作者靠右、AI 與工具卡片靠左 */
+.agent-msg {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-xs);
+  max-width: 92%;
+}
+
+.agent-msg.user {
+  align-self: flex-end;
+  align-items: flex-end;
+}
+
+.agent-msg.ai,
+.agent-msg.tool {
+  align-self: flex-start;
+}
+
+.agent-msg.tool {
+  width: 92%;
+}
+
+/* 已被壓縮（在最後一次摘要之前）的訊息：變淡，仍可捲回去看 */
+.agent-msg.old {
+  opacity: 0.45;
+}
+
+/* 訊息泡泡：作者紫色漸層、AI 深色卡片 */
+.agent-bubble {
+  padding: var(--pad-both-sm) var(--pad-both-md);
+  border-radius: var(--radius-md);
+  background: var(--c-msg-ai-bg);
+  border: 1px solid var(--c-border);
+  color: var(--c-text-main);
+}
+
+.agent-msg.user .agent-bubble {
+  background: var(--c-msg-user-bg);
+  border-color: transparent;
+}
+
+/* 訊息下方／上方的小字：模型名稱、時間（作者訊息停留時顯示當時附上的畫面狀態） */
+.agent-msg-meta {
+  font-size: var(--font-size-sm);
+  color: var(--c-text-sec);
+}
+
+/* 訊息文字：保留換行；長網址或長字串自動斷行 */
+.agent-md {
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-size: var(--font-size-md);
+  line-height: 1.6;
+}
+
+.agent-md pre {
+  margin: var(--gap-xs) 0;
+  padding: var(--pad-both-sm);
+  background: var(--c-bg-input);
+  border-radius: var(--radius-xs);
+  overflow-x: auto;
+  font-family: var(--font-mono);
+  font-size: var(--font-size-sm);
+}
+
+.agent-md code {
+  padding: 0 var(--gap-xs);
+  background: var(--c-bg-input);
+  border-radius: var(--radius-2xs);
+  font-family: var(--font-mono);
+}
+
+/* Markdown 標題（# ～ ####）：只加粗並換成強調色，不放大字級 */
+.agent-md-h {
+  color: var(--c-accent-light);
+}
+
+/* 作者訊息附上的圖片縮圖 */
+.agent-thumbs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--gap-xs);
+  margin-top: var(--gap-xs);
+}
+
+.agent-thumbs img {
+  max-width: 8rem;
+  max-height: 8rem;
+  border-radius: var(--radius-xs);
+}
+
+/* AI 的思考過程（可展開）與產生中即時顯示的思考片段 */
+.agent-thinking,
+.agent-thinking-live {
+  font-size: var(--font-size-sm);
+  color: var(--c-text-sec);
+}
+
+.agent-thinking summary {
+  cursor: pointer;
+}
+
+/* 工具卡片：左側色條表示類型（讀取＝灰、修改＝紫、執行生成＝粉）；失敗時外框變紅 */
+.agent-tool {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-xs);
+  padding: var(--pad-both-sm);
+  border: 1px solid var(--c-border);
+  border-left: 4px solid var(--c-border);
+  border-radius: var(--radius-sm);
+  background: var(--c-bg-card);
+  font-size: var(--font-size-sm);
+}
+
+.agent-tool.write {
+  border-left-color: var(--c-accent);
+}
+
+.agent-tool.run {
+  border-left-color: var(--c-pink);
+}
+
+.agent-tool.error {
+  border-color: var(--c-err);
+}
+
+/* 等待作者決定的卡片：整張外框發亮，提醒要按「套用／拒絕」 */
+.agent-tool.pending {
+  border-color: var(--c-accent-light);
+  box-shadow: 0 0 0 2px var(--c-accent-glow);
+}
+
+/* 卡片標題列：圖示＋工具名稱＋參數摘要，狀態靠右 */
+.agent-tool-head {
+  display: flex;
+  align-items: baseline;
+  gap: var(--gap-sm);
+  font-size: var(--font-size-md);
+  color: var(--c-text-main);
+}
+
+.agent-tool-args {
+  color: var(--c-text-sec);
+  font-size: var(--font-size-sm);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.agent-tool-status {
+  margin-left: auto;
+  color: var(--c-text-sec);
+  white-space: nowrap;
+}
+
+/* 預覽：這次要做什麼（一行）＋補充說明（會覆寫什麼、要多久） */
+.agent-tool-summary {
+  font-size: var(--font-size-md);
+  color: var(--c-accent-light);
+}
+
+.agent-tool-note {
+  color: var(--c-text-muted);
+  white-space: pre-wrap;
+}
+
+/* 修改前／修改後對照：上下兩框，各自可捲動 */
+.agent-diff {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-xs);
+}
+
+.agent-diff-label {
+  color: var(--c-text-sec);
+}
+
+.agent-diff-box {
+  max-height: 14rem;
+  overflow-y: auto;
+  padding: var(--pad-both-xs) var(--pad-both-sm);
+  border-left: 3px solid var(--c-border);
+  border-radius: var(--radius-2xs);
+  background: var(--c-bg-input);
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-size: var(--font-size-md);
+  line-height: 1.5;
+}
+
+.agent-diff-box.before {
+  border-left-color: var(--c-err);
+}
+
+.agent-diff-box.after {
+  border-left-color: var(--c-ok);
+}
+
+/* 卡片按鈕列：✅ 套用／❌ 拒絕，或 ↩️ 復原 */
+.agent-tool-actions {
+  display: flex;
+  gap: var(--gap-sm);
+}
+
+/* 工具結果（可展開；失敗時預設展開） */
+.agent-tool-result summary {
+  cursor: pointer;
+  color: var(--c-text-sec);
+}
+
+.agent-tool-result .agent-md {
+  max-height: 14rem;
+  overflow-y: auto;
+  font-size: var(--font-size-sm);
+}
+
+/* 壓縮摘要分隔線：之前的訊息不再送給 AI */
+.agent-summary {
+  padding: var(--pad-both-sm);
+  border-top: 1px dashed var(--c-accent-light);
+  border-bottom: 1px dashed var(--c-accent-light);
+  color: var(--c-text-sec);
+  font-size: var(--font-size-sm);
+}
+
+.agent-summary summary {
+  cursor: pointer;
+}
+
+/* 系統提示（歡迎說明、已停止、錯誤…）：置中灰字；錯誤改紅字 */
+.agent-notice {
+  align-self: center;
+  max-width: 92%;
+  white-space: pre-wrap;
+  color: var(--c-text-sec);
+  font-size: var(--font-size-sm);
+  line-height: 1.6;
+}
+
+.agent-notice.error {
+  color: var(--c-err);
+}
+
+/* 歡迎說明靠左排，讀起來像一段說明文字 */
+.agent-welcome {
+  align-self: stretch;
+}
+
+/* 待送出的圖片縮圖列：每張右上角有 ✕ 可移除 */
+.agent-attach {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--gap-sm);
+  padding: var(--pad-both-xs) var(--pad-both-md);
+  border-top: 1px solid var(--c-border);
+  flex-shrink: 0;
+}
+
+.agent-attach-item {
+  position: relative;
+}
+
+.agent-attach-item img {
+  height: 4rem;
+  border-radius: var(--radius-xs);
+  display: block;
+}
+
+.agent-attach-item .btn-icon {
+  position: absolute;
+  top: 0;
+  right: 0;
+  font-size: var(--font-size-sm);
+  background: var(--c-bg-panel);
+  color: var(--c-text-main);
+  border-radius: var(--radius-circle);
+}
+
+/* 輸入列：📎／輸入框／送出鈕 */
+.agent-input-row {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--gap-sm);
+  padding: var(--pad-both-sm);
+  border-top: 1px solid var(--c-border);
+  flex-shrink: 0;
+}
+
+/* 輸入框：覆寫基底 textarea 的楷體大字與 5rem 最小高度，改成一般介面字型；高度固定 3 行，不可拖曳 */
+textarea.agent-input {
+  flex: 1;
+  min-height: 0;
+  resize: none;
+  font-family: var(--font-ui);
+  font-size: var(--font-size-md);
+  padding: var(--pad-both-sm);
 }

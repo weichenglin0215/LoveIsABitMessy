@@ -42,6 +42,9 @@ try:
 except ImportError:
     _HAS_JSON_REPAIR = False
 
+# 🤖 AI 對話助理（novel_generator 浮動對話視窗）的轉接層：地端 Ollama /api/chat ＋ 雲端 Claude
+import agent_chat
+
 
 def _ollama_base_url():
     host = os.environ.get("OLLAMA_HOST", "127.0.0.1:11434").strip()
@@ -1743,6 +1746,71 @@ def _run_chat_reply_job(job_id: str, params: dict):
 
 
 
+def _run_agent_chat_job(job_id: str, params: dict):
+    """
+    非同步執行「🤖 AI 對話助理」的一輪呼叫（實際轉接邏輯在 agent_chat.py）。
+    - 串流中的文字即時寫進 job["partial"]／job["partial_thinking"]，前端輪詢 /api/job 時顯示在對話氣泡裡。
+    - 使用者按「停止」時，前端呼叫 /api/job_cancel 把 job["cancel"] 設為 True，串流迴圈看到就中止。
+    - 背景心跳每 10 秒更新 last_activity，模型 prefill 很久沒有輸出時，前端也不會誤判逾時。
+    """
+    stop = threading.Event()
+
+    def _hb():
+        while not stop.wait(10):
+            with JOBS_LOCK:
+                if job_id in JOBS:
+                    JOBS[job_id]["last_activity"] = time.time()
+
+    def _on_partial(text: str, thinking: str):
+        with JOBS_LOCK:
+            job = JOBS.get(job_id)
+            if job:
+                job["partial"] = text
+                job["partial_thinking"] = thinking
+                job["last_activity"] = time.time()
+
+    def _is_cancelled() -> bool:
+        with JOBS_LOCK:
+            job = JOBS.get(job_id)
+            return bool(job and job.get("cancel"))
+
+    threading.Thread(target=_hb, daemon=True).start()
+    try:
+        result = agent_chat.run_turn(
+            params, _ollama_base_url(),
+            on_partial=_on_partial, is_cancelled=_is_cancelled,
+            log=lambda text: _log_print(job_id, text))
+        if result.get("error"):
+            _log_print(job_id, f"❌ [對話助理] {result['error']}")
+        with JOBS_LOCK:
+            if job_id in JOBS:
+                JOBS[job_id]["result"] = result
+                JOBS[job_id]["status"] = "done"
+                JOBS[job_id]["updated_at"] = time.time()
+    except Exception as e:
+        import traceback
+        traceback.print_exc()
+        _log_print(job_id, f"[ERROR] _run_agent_chat_job failed: {type(e).__name__}: {e}")
+        with JOBS_LOCK:
+            if job_id in JOBS:
+                JOBS[job_id]["result"] = {"error": f"後端執行失敗：{type(e).__name__}: {e}"}
+                JOBS[job_id]["status"] = "done"
+                JOBS[job_id]["updated_at"] = time.time()
+    finally:
+        stop.set()
+
+
+def _is_local_origin(origin: str) -> bool:
+    """
+    只允許本機網頁（或沒有 Origin 的請求，例如 curl）呼叫敏感 API（寫入金鑰）。
+    本伺服器開了 CORS *，若不檢查，使用者瀏覽的任何外部網站都能偷偷改掉金鑰。
+    """
+    if not origin:
+        return True
+    parsed = urlparse(origin)
+    return parsed.scheme in ('http', 'https') and parsed.hostname in ('localhost', '127.0.0.1', '::1')
+
+
 class DebugHandler(http.server.SimpleHTTPRequestHandler):
     #####################################################################################
     # 主控，根據需求發送提示詞並執行接收後的資料處理。
@@ -1873,6 +1941,9 @@ class DebugHandler(http.server.SimpleHTTPRequestHandler):
                         "diary_prompt": job.get("diary_prompt", ""),
                         "image_prompt": job.get("image_prompt", ""),
                         "result": job.get("result"),
+                        # 🤖 AI 對話助理：串流中目前已產生的文字與思考內容（其他 job 沒有這兩個欄位，回傳空字串）
+                        "partial": job.get("partial", ""),
+                        "partial_thinking": job.get("partial_thinking", ""),
                         # 供前端「無活動超時」判斷使用（Unix 時間戳，單位：秒）
                         "last_activity": job.get("last_activity", job.get("updated_at", 0))
                     }
@@ -1892,6 +1963,14 @@ class DebugHandler(http.server.SimpleHTTPRequestHandler):
                     self.wfile.write(f.read())
             else:
                 self.send_error(404, "File not found")
+        elif parsed_path.path == '/api/agent_models':
+            # 🤖 AI 對話助理：Ollama 模型（含 tools／vision 能力）＋ Claude 模型清單＋金鑰狀態（不含金鑰本身）
+            payload = agent_chat.list_models(_ollama_base_url())
+            self.send_response(200)
+            self.send_header('Content-type', 'application/json; charset=utf-8')
+            self.end_headers()
+            self.wfile.write(json.dumps(payload, ensure_ascii=False).encode('utf-8'))
+
         elif parsed_path.path == '/api/models':
             try:
                 import urllib.request
@@ -2662,6 +2741,54 @@ class DebugHandler(http.server.SimpleHTTPRequestHandler):
                 self.send_header('Content-type', 'application/json; charset=utf-8')
                 self.end_headers()
                 self.wfile.write(json.dumps({"job_id": job_id, "status": "running"}, ensure_ascii=False).encode('utf-8'))
+
+            elif self.path == '/api/agent_chat_async':
+                ############################################################################
+                # 非同步：🤖 AI 對話助理的一輪呼叫（地端 Ollama 或雲端 Claude，見 agent_chat.py）
+                ############################################################################
+                job_id = str(uuid.uuid4())
+                with JOBS_LOCK:
+                    JOBS[job_id] = {
+                        "status": "running",
+                        "logs": [],
+                        "result": None,
+                        "partial": "",
+                        "partial_thinking": "",
+                        "cancel": False,
+                        "created_at": time.time(),
+                        "last_activity": time.time(),
+                        "updated_at": time.time()
+                    }
+                threading.Thread(target=_run_agent_chat_job, args=(job_id, params), daemon=True).start()
+                self.send_response(200)
+                self.send_header('Content-type', 'application/json; charset=utf-8')
+                self.end_headers()
+                self.wfile.write(json.dumps({"job_id": job_id, "status": "running"}, ensure_ascii=False).encode('utf-8'))
+
+            elif self.path == '/api/job_cancel':
+                # 🤖 AI 對話助理的「停止」：標記取消，串流迴圈看到後中止並關閉與模型的連線
+                job_id = params.get('id', '')
+                with JOBS_LOCK:
+                    found = job_id in JOBS
+                    if found:
+                        JOBS[job_id]["cancel"] = True
+                self.send_response(200)
+                self.send_header('Content-type', 'application/json; charset=utf-8')
+                self.end_headers()
+                self.wfile.write(json.dumps({"ok": found}).encode('utf-8'))
+
+            elif self.path == '/api/agent_key':
+                # 🤖 AI 對話助理：寫入／清除 Claude API Key（存在專案根目錄 local_secrets.json，已列入 .gitignore）。
+                # 只接受本機網頁的請求；金鑰永遠不會回傳給瀏覽器。
+                if not _is_local_origin(self.headers.get('Origin', '')):
+                    self.send_error(403, "Forbidden origin")
+                    return
+                is_set = agent_chat.save_claude_key(params.get('api_key', ''))
+                self.send_response(200)
+                self.send_header('Content-type', 'application/json; charset=utf-8')
+                self.end_headers()
+                self.wfile.write(json.dumps({"ok": True, "claude_key": agent_chat.claude_key_status(),
+                                             "saved": is_set}, ensure_ascii=False).encode('utf-8'))
 
             elif self.path == '/api/save_diary':
                 filename = params.get('filename')

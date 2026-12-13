@@ -2946,6 +2946,8 @@ async function confirmLoadCloudNovel() {
             try {
                 renderAll();
                 syncAuthorNotesPanelAfterLoad();
+                // 🤖 AI 對話助理：改顯示新小說的對話紀錄（state.agentChat），並清空上一本的快照與圖片
+                if (window.AgentChat) AgentChat.onNovelLoaded();
                 appendLog(`✅ [成功] 已載入「${state.bookTitle || '未命名小說'}」`);
                 logAISettingsFromData('☁️ 雲端載入 - AI 設定（雲端原始值）', loadedState);
             } catch (renderErr) {
@@ -2984,6 +2986,8 @@ async function loadProject() {
                 state.characters = normalizeCharacters(state.characters);
                 renderAll();
                 syncAuthorNotesPanelAfterLoad();
+                // 🤖 AI 對話助理：改顯示新小說的對話紀錄（state.agentChat），並清空上一本的快照與圖片
+                if (window.AgentChat) AgentChat.onNovelLoaded();
                 alert("✅ 成功讀取本機檔案");
                 appendLog(`📂 已載入本機檔案: ${file.name}`);
                 logAISettingsFromData('📂 本機載入 - AI 設定（檔案原始值）', state);
