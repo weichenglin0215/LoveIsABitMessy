@@ -547,6 +547,8 @@ function renderAll() {
 function renderCharacters() {
     const container = qs('#char-slots-container');
     if (!container) return;
+    initCharPickEvents();   // 只會綁定一次
+    closeCharMenu();        // 重繪時收起可能還開著的清單
     container.innerHTML = "";
     const isLocal = qs('#use-local-data').checked;
 
@@ -567,7 +569,7 @@ function renderCharacters() {
                 placeholder="角色名稱 ${slotNum}"
                 title="劇本中的角色名稱（由下方角色卡演員演出）"
                 style="width: 110px;">
-            <select data-idx="${idx}">
+            <select class="char-select-native" data-idx="${idx}" hidden>
                 <option value="">-- 選取角色卡 --</option>
                 ${(isLocal ? localCharacters : cloudCharacters).map(c => {
             const id = isLocal ? c : c.id;
@@ -575,16 +577,295 @@ function renderCharacters() {
             return `<option value="${id}" ${id === charId ? 'selected' : ''}>${label}</option>`;
         }).join('')}
             </select>
+            <button type="button" class="char-pick" data-idx="${idx}" title="點擊展開角色卡清單；游標在項目上停留 1 秒會顯示角色資訊"></button>
+            <button type="button" class="btn-icon btn-edit-char" data-idx="${idx}" title="在新分頁開啟「角色資料編輯器」並載入此角色的雲端資料">🖊️</button>
             <button class="btn-remove-char" onclick="removeChar(${idx})">🗑️</button>
         `;
-        div.querySelector('select').addEventListener('change', (e) => {
+        const nativeSel = div.querySelector('select');
+        // 隱藏的原生 select 仍保留（供其他程式讀取），自訂下拉選單選取時會同步它的值並觸發 change
+        nativeSel.addEventListener('change', (e) => {
             state.characters[idx].id = e.target.value;
+            syncCharPickLabel(div);
         });
+        syncCharPickLabel(div);
         div.querySelector('.role-name-input').addEventListener('input', (e) => {
             state.characters[idx].roleName = e.target.value;
         });
         container.appendChild(div);
     });
+}
+
+// ====== 角色卡自訂下拉選單／🖊️ 開啟編輯器／角色資訊彈窗 ======
+// 為什麼不用原生 <select>：瀏覽器的原生下拉清單由系統繪製，網頁收不到清單項目的 mouseover 事件，
+// 無法做到「游標在項目上停留一秒就顯示角色資訊」。所以改用自訂清單（.char-menu），
+// 原本的 <select> 仍保留（隱藏）作為資料來源與相容用途，選取時同步它的值並觸發 change。
+
+const CHAR_INFO_HOVER_MS = 1000;   // 游標在清單項目上停留多久（毫秒）才顯示角色資訊
+const CHAR_INFO_LEAVE_MS = 120;    // 游標離開項目後，延遲多久才關閉（讓游標可以移進彈窗捲動，或換到下一個項目時不閃爍）
+
+// 角色卡 JSON 欄位 → 中文標籤（不在表內的欄位會直接顯示原欄位名稱）
+const CHAR_INFO_LABELS = {
+    name: '姓名', gender: '性別', birthday: '生日', zodiac: '星座', blood_type: '血型', MBTI_type: 'MBTI',
+    height: '身高', weight: '體重', bust: '罩杯', occupation: '職業', relationship: '人際關係',
+    speech_style: '說話語氣', appearance: '外貌', habits: '習慣',
+    personality_type: 'LPAS 型號', lpas_v3: 'LPAS v3',
+    ambiguity: '曖昧期', love: '熱戀期', breakup: '失戀期', intimacy: '親密關係',
+    triple_code: '三期代碼', triple_name: '三期名稱', full_code: '完整代碼', full_name: '完整名稱', engine_version: '引擎版本',
+    analysis_reasons: '性格分析理由',
+    sexual_personality: '性格（親密面向）',
+    sexual_sensory: '感官偏好', sexual_behavior: '行為偏好', sexual_motivation: '動機',
+    sexual_psychology: '心理', sexual_acceptance_and_taboos: '接受度與禁忌',
+    sexual_analysis_reasons: '親密面向分析理由',
+    image_prompt: '生圖提示詞', created_at: '建立時間'
+};
+// 顯示順序（先列這些，其餘欄位接在後面）
+const CHAR_INFO_ORDER = [
+    'name', 'gender', 'birthday', 'zodiac', 'blood_type', 'MBTI_type', 'height', 'weight', 'bust',
+    'occupation', 'relationship', 'personality_type', 'lpas_v3', 'speech_style', 'appearance', 'habits',
+    'analysis_reasons', 'sexual_personality', 'sexual_analysis_reasons', 'image_prompt'
+];
+// 不顯示的欄位（ID 與內部標記對閱讀沒有幫助）
+const CHAR_INFO_SKIP = new Set(['id', 'photo_thumb', 'photo_full', 'created_at', 'source']);
+
+// 把任意值轉成縮排文字（物件／陣列遞迴展開，空值略過，過長的圖片 base64 略過）
+function formatCharInfoValue(val, indent) {
+    const pad = '  '.repeat(indent);
+    if (val === null || val === undefined || val === '') return '';
+    if (Array.isArray(val)) {
+        return val.map(v => {
+            const t = formatCharInfoValue(v, indent + 1).trim();
+            return t ? `${pad}・${t}` : '';
+        }).filter(Boolean).join('\n');
+    }
+    if (typeof val === 'object') {
+        return formatCharInfoObject(val, indent);
+    }
+    const s = String(val);
+    if (s.startsWith('data:image')) return '';
+    return s;
+}
+function formatCharInfoObject(obj, indent, order) {
+    const pad = '  '.repeat(indent);
+    const keys = Object.keys(obj).filter(k => !CHAR_INFO_SKIP.has(k));
+    if (order) keys.sort((a, b) => {
+        const ia = order.indexOf(a), ib = order.indexOf(b);
+        return (ia < 0 ? 999 : ia) - (ib < 0 ? 999 : ib);
+    });
+    const lines = [];
+    keys.forEach(k => {
+        const v = obj[k];
+        const label = CHAR_INFO_LABELS[k] || k;
+        const isBlock = v && typeof v === 'object';
+        const text = formatCharInfoValue(v, indent + 1);
+        if (!text) return;
+        // 物件／陣列：標題獨立一行，內容縮排在下方；單行文字：同一行顯示
+        lines.push(isBlock ? `${pad}【${label}】\n${text}` : `${pad}${label}：${text}`);
+    });
+    return lines.join('\n');
+}
+// 組出整張角色卡的純文字（含依生日推算的年齡）
+function formatCharInfo(card, fallbackName) {
+    if (!card || typeof card !== 'object') return '（沒有可顯示的角色資料）';
+    const c = Object.assign({}, card);
+    if (!c.name && fallbackName) c.name = fallbackName;
+    let head = '';
+    const m = String(c.birthday || '').match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+    if (m) {
+        const now = new Date();
+        let age = now.getFullYear() - Number(m[1]);
+        if (now.getMonth() + 1 < Number(m[2]) || (now.getMonth() + 1 === Number(m[2]) && now.getDate() < Number(m[3]))) age--;
+        head = `年齡：${age} 歲（依生日推算）\n`;
+    }
+    return head + formatCharInfoObject(c, 0, CHAR_INFO_ORDER);
+}
+
+// 依隱藏 select 目前選取的項目，更新該列自訂下拉按鈕上的文字
+function syncCharPickLabel(rowDiv) {
+    const sel = rowDiv.querySelector('select.char-select-native');
+    const btn = rowDiv.querySelector('.char-pick');
+    if (!sel || !btn) return;
+    const opt = sel.selectedOptions[0];
+    btn.textContent = ((opt && opt.value) ? opt.textContent : '-- 選取角色卡 --') + ' ▾';
+}
+
+// 取得某個角色的卡片資料；雲端直接用已載入的清單，本機則向 debug_server 讀取 JSON 檔
+const charInfoLocalCache = {};
+async function getCharCardForInfo(id) {
+    if (qs('#use-local-data').checked) {
+        if (!charInfoLocalCache[id]) {
+            const res = await fetch('http://localhost:8081/characters/' + encodeURIComponent(id) + '.json');
+            if (!res.ok) throw new Error('HTTP ' + res.status);
+            charInfoLocalCache[id] = await res.json();
+        }
+        return { card: charInfoLocalCache[id], name: id };
+    }
+    const row = cloudCharacters.find(c => c.id === id);
+    if (!row) throw new Error('清單中找不到此角色');
+    let card = row.card_json;
+    if (typeof card === 'string') { try { card = JSON.parse(card); } catch (e) { card = null; } }
+    return { card, name: row.name };
+}
+
+let charMenuEl = null;        // 自訂下拉清單的 DOM（整頁共用一個，用到才建立）
+let charInfoEl = null;        // 角色資訊彈窗的 DOM（整頁共用一個）
+let charMenuRow = null;       // 目前展開清單的那一列（.model-container-row）
+let charInfoShowTimer = null; // 「停留 1 秒」計時器
+let charInfoHideTimer = null; // 「離開後關閉」計時器
+let charInfoToken = 0;        // 避免非同步讀取（本機）完成時，內容蓋到已切換的角色上
+
+function ensureCharInfoPopup() {
+    if (charInfoEl) return charInfoEl;
+    charInfoEl = document.createElement('div');
+    charInfoEl.className = 'char-info-popup hidden';
+    charInfoEl.innerHTML = `
+        <div class="char-info-header">
+            <span class="char-info-title"></span>
+            <span class="text-muted-sm">唯讀・可上下捲動</span>
+        </div>
+        <div class="char-info-body"></div>`;
+    // 游標從清單項目移進彈窗時不關閉（才能用滑鼠滾輪捲動）；移出彈窗才關閉
+    charInfoEl.addEventListener('mouseenter', () => clearTimeout(charInfoHideTimer));
+    charInfoEl.addEventListener('mouseleave', () => scheduleHideCharInfo());
+    document.body.appendChild(charInfoEl);
+    return charInfoEl;
+}
+
+function hideCharInfo() {
+    clearTimeout(charInfoShowTimer);
+    clearTimeout(charInfoHideTimer);
+    charInfoToken++;
+    if (charInfoEl) charInfoEl.classList.add('hidden');
+}
+function scheduleHideCharInfo() {
+    clearTimeout(charInfoHideTimer);
+    charInfoHideTimer = setTimeout(hideCharInfo, CHAR_INFO_LEAVE_MS);
+}
+
+// 顯示（或切換成）某個角色的資訊；已開啟時切換內容不重置位置
+async function showCharInfo(id, label) {
+    const el = ensureCharInfoPopup();
+    const body = el.querySelector('.char-info-body');
+    el.querySelector('.char-info-title').textContent = '🎭 角色資訊：' + label;
+    const token = ++charInfoToken;
+    body.textContent = '讀取中…';
+    body.scrollTop = 0;
+    el.classList.remove('hidden');
+    try {
+        const { card, name } = await getCharCardForInfo(id);
+        if (token !== charInfoToken) return;   // 游標已經移到別的項目了
+        body.textContent = formatCharInfo(card, name);
+    } catch (e) {
+        if (token !== charInfoToken) return;
+        body.textContent = '❌ 讀取角色資料失敗：' + e.message;
+    }
+    body.scrollTop = 0;
+}
+
+function closeCharMenu() {
+    hideCharInfo();
+    if (charMenuEl) charMenuEl.classList.add('hidden');
+    charMenuRow = null;
+}
+
+// 展開某一列的自訂下拉清單
+function openCharMenu(btn) {
+    const rowDiv = btn.closest('.model-container-row');
+    const sel = rowDiv.querySelector('select.char-select-native');
+    if (!charMenuEl) {
+        charMenuEl = document.createElement('div');
+        charMenuEl.className = 'char-menu hidden';
+        document.body.appendChild(charMenuEl);
+    }
+    // 再按一次同一個按鈕＝收起
+    if (charMenuRow === rowDiv && !charMenuEl.classList.contains('hidden')) { closeCharMenu(); return; }
+    closeCharMenu();
+    charMenuRow = rowDiv;
+
+    charMenuEl.innerHTML = '';
+    Array.from(sel.options).forEach(opt => {
+        const item = document.createElement('div');
+        item.className = 'char-menu-item' + (opt.value === sel.value ? ' selected' : '');
+        item.textContent = opt.value ? opt.textContent : '-- 選取角色卡 --';
+        item.dataset.value = opt.value;
+        item.addEventListener('click', () => {
+            sel.value = opt.value;
+            sel.dispatchEvent(new Event('change'));   // 同步 state.characters 並更新按鈕文字
+            closeCharMenu();
+        });
+        if (opt.value) {
+            // 停留 1 秒顯示角色資訊；彈窗已開啟時，移到另一個項目立即切換內容
+            item.addEventListener('mouseenter', () => {
+                clearTimeout(charInfoHideTimer);
+                clearTimeout(charInfoShowTimer);
+                if (charInfoEl && !charInfoEl.classList.contains('hidden')) showCharInfo(opt.value, opt.textContent);
+                else charInfoShowTimer = setTimeout(() => showCharInfo(opt.value, opt.textContent), CHAR_INFO_HOVER_MS);
+            });
+        }
+        // 游標離開項目：取消尚未觸發的計時，並稍後關閉彈窗（若馬上進入別的項目或彈窗，會取消關閉）
+        item.addEventListener('mouseleave', () => {
+            clearTimeout(charInfoShowTimer);
+            scheduleHideCharInfo();
+        });
+        charMenuEl.appendChild(item);
+    });
+
+    // 定位：預設在按鈕正下方；下方空間不足且上方較寬裕時改往上展開
+    const r = btn.getBoundingClientRect();
+    // 角色標籤很長，清單比按鈕寬一些；但右緣不超過「角色資訊彈窗」的左緣，避免被彈窗蓋住
+    // （彈窗左緣 = 50vw - min(40rem, 50vw)/2，需與 editer.css 的 .char-info-popup 一致）
+    const rootPx = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+    const popupLeft = window.innerWidth / 2 - Math.min(40 * rootPx, window.innerWidth * 0.5) / 2;
+    const left = Math.max(4, Math.min(r.left, window.innerWidth - 8));
+    const width = Math.min(Math.max(r.width, 460), Math.max(r.width, popupLeft - left - 8), window.innerWidth - 8);
+    charMenuEl.style.width = width + 'px';
+    charMenuEl.style.left = Math.max(4, Math.min(left, window.innerWidth - width - 4)) + 'px';
+    const below = window.innerHeight - r.bottom - 8;
+    const above = r.top - 8;
+    const openUp = below < 220 && above > below;
+    const maxH = Math.max(120, Math.min(openUp ? above : below, window.innerHeight * 0.6));
+    charMenuEl.style.maxHeight = maxH + 'px';
+    charMenuEl.style.top = openUp ? '' : (r.bottom + 2) + 'px';
+    charMenuEl.style.bottom = openUp ? (window.innerHeight - r.top + 2) + 'px' : '';
+    charMenuEl.classList.remove('hidden');
+    const selected = charMenuEl.querySelector('.selected');
+    if (selected) selected.scrollIntoView({ block: 'nearest' });
+}
+
+// 一次性綁定：點擊角色欄內的自訂下拉按鈕／🖊️ 按鈕（事件委派，角色列重繪後仍有效）
+function initCharPickEvents() {
+    const container = qs('#char-slots-container');
+    if (!container || container.dataset.pickBound) return;
+    container.dataset.pickBound = '1';
+    container.addEventListener('click', (e) => {
+        const pickBtn = e.target.closest('.char-pick');
+        if (pickBtn) { openCharMenu(pickBtn); return; }
+        const editBtn = e.target.closest('.btn-edit-char');
+        if (editBtn) {
+            const slot = state.characters[Number(editBtn.dataset.idx)];
+            const id = getCharId(slot);
+            if (!id) { alert('請先在左邊的下拉選單選取角色卡。'); return; }
+            if (qs('#use-local-data').checked) {
+                alert('目前是「讀取本機資料」模式，角色資料編輯器只能編輯雲端角色卡。請先取消勾選，改用雲端資料。');
+                return;
+            }
+            // 另開新分頁，編輯器依網址的 id 自動載入該角色的雲端資料
+            window.open('characters_editor.html?id=' + encodeURIComponent(id), '_blank');
+        }
+    });
+    // 點到清單與彈窗以外的地方、按 Esc、視窗縮放，或頁面其他區域捲動時，收起清單
+    document.addEventListener('mousedown', (e) => {
+        if (!charMenuEl || charMenuEl.classList.contains('hidden')) return;
+        if (charMenuEl.contains(e.target) || e.target.closest('.char-pick')) return;
+        if (charInfoEl && charInfoEl.contains(e.target)) return;
+        closeCharMenu();
+    });
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeCharMenu(); });
+    window.addEventListener('resize', closeCharMenu);
+    document.addEventListener('scroll', (e) => {
+        if (!charMenuEl || charMenuEl.classList.contains('hidden')) return;
+        if (charMenuEl.contains(e.target) || (charInfoEl && charInfoEl.contains(e.target))) return;
+        closeCharMenu();
+    }, true);
 }
 
 // 繪製左側章節/小節列表，包含拖曳排序把手、鎖定按鈕、AI大綱按鈕、刪除按鈕

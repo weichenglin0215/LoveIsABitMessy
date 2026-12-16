@@ -50,6 +50,19 @@ async function initSupabase() {
 
     // 載入資料
     await refreshCharacterList();
+
+    // 網址帶有 ?id=角色ID（例如從小說產生器的「🖊️」按鈕開啟）時，自動選取並載入該角色的雲端資料
+    const urlCharId = new URLSearchParams(window.location.search).get('id');
+    if (urlCharId) {
+        const sel = qs('#char-dropdown');
+        sel.value = urlCharId;
+        if (sel.value === urlCharId) {
+            await loadCharacter(urlCharId);
+            validateRequiredFields();
+        } else {
+            alert('雲端找不到這個角色卡（ID：' + urlCharId + '），可能已被停用或刪除。');
+        }
+    }
 }
 
 // ====== 角色卡管理 ======

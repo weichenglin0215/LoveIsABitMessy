@@ -3871,3 +3871,126 @@ textarea.agent-input {
   font-size: var(--font-size-md);
   padding: var(--pad-both-sm);
 }
+
+/* ─────────────────────────────────────────────────────────────
+   31. novel_generator ── 角色卡自訂下拉選單 / 🖊️ 編輯 / 角色資訊彈窗
+   原生 <select> 的選項收不到滑鼠事件，所以「登場角色」欄改用自訂清單：
+   .char-pick（取代 select 外觀的按鈕）、.char-menu（展開的清單）、
+   .char-info-popup（游標停留 1 秒後顯示的唯讀角色資訊）。z-index 130 與 140 皆高於一般彈窗(100)。
+───────────────────────────────────────────────────────────── */
+.char-pick {
+  flex: 1;
+  min-width: 0;
+  height: var(--input-height);
+  padding: var(--input-padding);
+  background-color: var(--c-bg-input);
+  color: var(--c-text-main);
+  border: 1px solid var(--c-border-input);
+  border-radius: var(--radius-sm);
+  font-family: var(--font-ui);
+  font-size: var(--font-size-md);
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+.char-pick:hover,
+.char-pick:focus {
+  outline: none;
+  border-color: var(--c-border-focus);
+}
+
+/* 展開的角色卡清單（整頁共用一個，位置由 JS 依按鈕定位） */
+.char-menu {
+  position: fixed;
+  z-index: 130;
+  overflow-y: auto;
+  background: var(--c-bg-panel);
+  border: 1px solid var(--c-border);
+  border-radius: var(--radius-sm);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.45);
+  padding: var(--pad-both-xs) 0;
+}
+
+.char-menu.hidden {
+  display: none;
+}
+
+.char-menu-item {
+  padding: var(--pad-both-xs) var(--pad-both-md);
+  font-size: var(--font-size-md);
+  color: var(--c-text-main);
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.char-menu-item:hover {
+  background: var(--c-item-hover);
+}
+
+.char-menu-item.selected {
+  background: var(--c-item-active);
+  color: var(--c-accent-hover);
+}
+
+/* 角色資訊彈窗：垂直置中、高度 90% 畫面、純文字唯讀、內容可上下捲動；不加遮罩，游標才能繼續在清單上移動 */
+.char-info-popup {
+  position: fixed;
+  z-index: 140;
+  /* 原本寬度 W=min(40rem,50vw) 置中；現在加寬為 1.25W，但左邊緣維持在原位（50vw - W/2），向右加寬 */
+  --char-info-base-w: min(40rem, 50vw);
+  top: 50%;
+  left: calc(50vw - var(--char-info-base-w) / 2);
+  transform: translateY(-50%);
+  width: calc(var(--char-info-base-w) * 1.25);
+  height: 90vh;
+  display: flex;
+  flex-direction: column;
+  background: var(--c-bg-panel);
+  border: 1px solid var(--c-border);
+  border-left: 5px solid var(--c-accent);
+  border-radius: var(--radius-md);
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.6);
+}
+
+.char-info-popup.hidden {
+  display: none;
+}
+
+.char-info-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--gap-md);
+  padding: var(--pad-both-md) var(--pad-both-lg);
+  border-bottom: 1px solid var(--c-border);
+}
+
+.char-info-header .text-muted-sm {
+  white-space: nowrap;
+}
+
+.char-info-title {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--heading-sm);
+  font-weight: var(--heading-weight);
+  color: var(--c-accent-field-label);
+}
+
+/* 純文字內容：保留換行與縮排、長句自動換行，使用者可選取複製但不能編輯 */
+.char-info-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: var(--pad-both-lg);
+  font-family: var(--font-ui);
+  font-size: var(--font-size-md);
+  line-height: 1.7;
+  color: var(--c-text-main);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
