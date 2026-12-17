@@ -91,20 +91,29 @@
 
 ## 四之二、AI大模型參數
 
+### 觀念
+- num_ctx 上下文數量 32k以下幾乎沒啥用，經常忘記上下文。
+- 用Ollama 設定 num_ctx = 64k 或 128k 去測試該模型是否能夠完整理解前後文？且VRAM沒有爆，回答速度在可接受範圍(20字秒就覺得很慢，除非是可以放著不管的長文翻譯或分析)。
+- 可以找一篇50000字的文言文小說翻譯成白話文，試試看會不會沒翻譯完？翻譯之後再抽問文言文的第一段與最後一段的問題。
+- 極少數大模型雖然號稱可使用128k上下文，卻受限模型預設值8k，必須利用原模型去生成64k或128k版本，例如：`VladimirGav/gemma4-26b-16GB-VRAM-Uncensored:latest`，這個版本預設8k，請無法透過num_ctx參數改變
+
 ### 4090顯卡 推薦
-- ✅✅✅🤖 **gemma4:31b** 19GB 
-- ✅✅✅🤖 **qwen3.6:27b** 17GB(請避開
-`📋文檔轉條列`，若文檔大於20k，很容易錯亂，調整上下文長度或溫度都無法解決)。
+- ✅✅✅🤖 **gemma4:31b** 19GB，，比較耐燙，秒數也固定。
+- ✅✅✅🤖 **qwen3.6:27b** 17GB(請避開`📋文檔轉條列`，若文檔大於20k，很容易錯亂，調整上下文長度或溫度都無法解決)。
 - 暴力情色 ✅✅✅**Agen/gemma-4-26B-A4B-it-uncensored-heretic:latest** 17GB 
-- 暴力情色 ✅✅✅**VladimirGav/gemma4-26b-16GB-VRAM-Uncensored:latest** 13 GB
-- 暴力情色 ✅✅✅**huihui_ai/gemma-4-abliterated:31b** ，19GB
-- 暴力情色 ✅✅**fredrezones55/Qwen3.6-35B-A3B-Uncensored-HauhauCS-Aggressive:IQ4_XS** 19GB
+- 暴力情色 ✅✅✅**huihui_ai/gemma-4-abliterated:31b** ，19GB，(最能夠抓出文章重點) 32768 標準溫度。
+- 暴力情色 ✅✅✅**fredrezones55/Qwen3.6-27B-Uncensored-HauhauCS-Balanced:IQ4_XS** 16GB，沒想到這個模型分析"阿海與小鳳"是最棒的。
+- 暴力情色 ✅✅**fredrezones55/Qwen3.6-35B-A3B-Uncensored-HauhauCS-Aggressive:IQ4_XS** 19GB標準溫度(不宜熱情)(QWEN的字數很準，不像GEMMA4只有一半)
+
+### 4090寫古代小說
+- ❤️1️⃣ VladimirGav/gemma4-26b-16GB-VRAM-Uncensored:latest 13GB
+- ❤️2️⃣ VladimirGav/Qwen3.6-27B-16GB-VRAM-Uncensored:latest 15GB
 
 ### 4090 24GB 上下文限制
 - 雖然gemma4跟Qwen3.6都支援256k(262144)上下文，但是過多的上下文會耗費大量VRAM導致速度變很慢且亂回答。
-- ⭕若使用容量20GB的模型時，上下文勿超過`8192`，否則會明顯變慢。
 - ⭕若使用容量17GB的模型時，上下文勿超過`65536`，否則會明顯變慢。
 - ⭕若使用容量13GB以下的模型時，上下文勿超過`131072`，否則會明顯變慢。
+- ⛔若使用容量20GB的模型時，只能使用`8192`上下文，否則會明顯變慢，基本上沒用。
 - ⛔❌🚫別使用20GB以上的模型，根本沒有上下文的空間，立刻就爆記憶體，速度變很慢且會亂回答。
 
 ### 使用 gemma4:31b ，比較耐燙，秒數也固定
@@ -123,7 +132,6 @@
 - 溫度 0.9(標準)，沒問題。
 - 溫度 1.0(微溫)以上，輸出混亂且短。
 - 我猜是 文檔轉條列 的 prompt_util.js 寫得不好。
-
 #### 文檔轉粗綱：
 - 溫度 0.9(標準)，沒問題，70秒。
 - 溫度 1.0(微溫)，沒問題，96秒。
@@ -136,15 +144,17 @@
 
 
 ### 4060顯卡 推薦 
-- ✅✅✅🤖 **VladimirGav/gemma4-26b-16GB-VRAM-Uncensored:latest** 13 GB，上下文最高`32768`。
-- ✅✅✅🤖 **fredrezones55/Qwen3.6-35B-A3B-Uncensored-HauhauCS-Aggressive:IQ2_M** 12GB，上下文最高`32768`。
-- 測試可用 🤖 **gemma4:e4b** 或 **huihui_ai/gemma-4-abliterated:e4b** 都是9.6GB，上下文最高`32768`。
-- ❌不要用 🤖 **sorc/qwen3.5-instruct-uncensored:9b 9.5GB** 一直出現英文分析過程。
+- ✅✅✅🤖 **VladimirGav/gemma4-26b-16GB-VRAM-Uncensored:latest** 13 GB，請利用原模型去生成64k或128k版本，這個版本預設8k，請無法透過num_ctx參數改變。已經有在公司電腦製作64k或128k版本。**VladimirGav/gemma4-26b-16GB-VRAM-Uncensored:64k** 或 **VladimirGav/gemma4-26b-16GB-VRAM-Uncensored:128k**
+- ✅✅✅🤖 **orcarouter/Qwen3.8-27B-Uncensored:q2_K** 11G。上下文64k~128k。不要使用 **orcarouter/Qwen3.8-27B-Uncensored:Q3_K_M** 太慢了
+- ✅✅✅🤖 **fredrezones55/Qwen3.6-35B-A3B-Uncensored-HauhauCS-Aggressive:IQ2_M** 12GB，上下文64k~128k。
+- 測試可用 🤖 **gemma4:e4b** 或 **huihui_ai/gemma-4-abliterated:e4b** 都是9.6GB，上下文64k~128k。智力不高，會亂分析。
 
+### 4060寫古代小說
+- ❤️1️⃣ VladimirGav/gemma4-26b-16GB-VRAM-Uncensored:latest 13GB
 
 ### 4060 16GB上下文限制
 - 雖然gemma4跟Qwen3.6都支援256k(262144)上下文，但是過多的上下文會耗費大量VRAM導致速度變很慢且亂回答。
-- ⁉️一個中文字至少有兩倍容量，7000個字至少需要`14000`的上下文，加上其他系統提示詞至少要`16384`。
+- ⁉️一個中文字大約0.6~1.0Token容量，100個字至少需要`60~100`的上下文token，加上其他系統提示詞至少要`16384`。
 - ⁉️簡單來說，若OLLAMA無法輸出文字時，請先加大`num_ctx`上下文容量。
 - ⭕若使用容量15GB的模型時，上下文勿超過`8192`，否則會明顯變慢。
 - ⭕若使用容量13GB的模型時，上下文勿超過`65536`，否則會明顯變慢。
